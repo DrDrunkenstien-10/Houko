@@ -1,9 +1,9 @@
 package com.houko.houko;
 
+import com.houko.houko.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest
+@IntegrationTest
 class HoukoBackendApplicationTests {
 
 	@Test

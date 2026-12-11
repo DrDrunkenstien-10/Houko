@@ -2,8 +2,8 @@
 
 # **Database Design Document**
 
-**Document Version:** 1.0  
-**Schema Version:** 1.1  
+**Document Version:** 1.2  
+**Schema Version:** 1.3  
 **Status:** Finalized / Frozen  
 **Database:** PostgreSQL  
 **Authentication & User Management:** Clerk  
@@ -79,11 +79,11 @@ The following principles guide the database design.
 
 # **3\. Database Schema Overview**
 
-The database consists of 22 tables divided into six logical modules.
+The database consists of 23 tables divided into seven logical modules.
 
 | Module | Tables |
 | ----- | ----- |
-| User Management | profiles, user\_sports |
+| User Management | profiles, user\_sports, deleted\_users |
 | Sports Catalogue | sports, competitions, seasons, entities, competition\_entities |
 | User Preferences | user\_competitions, user\_follows |
 | Events and Results | events, event\_participants, event\_results, event\_participant\_results |
@@ -108,10 +108,13 @@ Clerk manages authentication and user identity. This table stores only informati
 | timezone | VARCHAR(100) | NOT NULL | User timezone |
 | created\_at | TIMESTAMPTZ | NOT NULL | Account creation |
 | updated\_at | TIMESTAMPTZ | NOT NULL | Last update |
+| clerk\_updated\_at | TIMESTAMPTZ | NULL | Clerk `updated_at` of the last applied user event |
 
 Default timezone: `Asia/Kolkata`.
 
 The profile is created or synchronized when a Clerk user is created.
+
+Clerk webhooks can arrive out of order. A `user.created` or `user.updated` event older than `clerk_updated_at` is ignored, so a stale display name never overwrites a newer one. Events without a timestamp are applied but never move `clerk_updated_at` backwards. Added in schema version 1.3.
 
 Name and email editing are excluded from MVP.
 
@@ -128,6 +131,23 @@ Maps users to the sports they follow.
 Primary key: `(user_id, sport_id)`.
 
 A user can select multiple sports.
+
+## **4.3 deleted\_users**
+
+Records Clerk user IDs whose deletion has been processed (a tombstone).
+
+| Column | Data Type | Constraints | Description |
+| ----- | ----- | ----- | ----- |
+| user\_id | TEXT | PK | Deleted Clerk user ID |
+| deleted\_at | TIMESTAMPTZ | NOT NULL | When the deletion was processed |
+
+No foreign key to `profiles`: the profile no longer exists.
+
+Clerk delivers webhooks at least once and not necessarily in order. Without this table, a `user.updated` or `user.created` event delivered after `user.deleted` would recreate the deleted profile. Profile creation and updates are skipped for any ID recorded here. Clerk never reuses user IDs, so the record is permanent.
+
+The table stores only the opaque Clerk ID, with no personal data.
+
+Added in schema version 1.2.
 
 ---
 
@@ -825,10 +845,12 @@ Profile name and email editing remain outside the MVP user interface.
 2. Application initiates deletion through Clerk.  
 3. Clerk deletes the user account.  
 4. Clerk sends a user-deleted webhook.  
-5. Backend removes the corresponding profile.  
+5. Backend records the user ID in `deleted_users` and removes the corresponding profile, in one transaction.  
 6. Associated user preferences, subscriptions and notification records are deleted through database cascade rules.
 
 Deletion processing should be idempotent.
+
+Webhooks can arrive late or out of order. The backend ignores `user.created` and `user.updated` events for any user ID in `deleted_users`, so a deleted profile is never recreated. Deletion and profile updates for the same user are serialized (a per-user transaction-level advisory lock), so a concurrent update cannot slip past the check.
 
 Historical sports events and results must not be deleted when an individual user deletes their account.
 
@@ -847,6 +869,7 @@ Historical sports events and results must not be deleted when an individual user
 | Data | Retention |
 | ----- | ----- |
 | User profiles | Until account deletion |
+| Deleted user IDs (`deleted_users`) | Indefinitely (opaque Clerk ID only, no personal data) |
 | User preferences | Until account deletion |
 | Events | Indefinitely |
 | Event results | Indefinitely |
@@ -978,7 +1001,7 @@ The following rules must be followed during development.
 
 # **19\. Final Database Inventory**
 
-The finalized schema contains 22 tables.
+The finalized schema contains 23 tables.
 
 | No. | Table |
 | ----- | ----- |
@@ -1004,6 +1027,7 @@ The finalized schema contains 22 tables.
 | 20 | data\_providers |
 | 21 | external\_id\_mappings |
 | 22 | data\_sync\_logs |
+| 23 | deleted\_users |
 
 ---
 
@@ -1036,7 +1060,13 @@ The finalized schema contains 22 tables.
 
 # **21\. Schema Freeze**
 
-The initial Houko database schema is considered frozen at version 1.1.
+The Houko database schema is considered frozen at version 1.3.
+
+Change history:
+
+* **1.1:** initial frozen schema.  
+* **1.2:** added `deleted_users`, so out-of-order Clerk webhooks cannot recreate a deleted profile (a database integrity issue).  
+* **1.3:** added `profiles.clerk_updated_at`, so an out-of-order Clerk webhook cannot overwrite newer profile data with older data (a database integrity issue).
 
 Any subsequent structural changes must be introduced through versioned database migrations.
 
@@ -1057,5 +1087,5 @@ It separates user preferences, sports catalogue information, events, results, st
 
 The design supports the finalized MVP requirements and leaves room for future sports and capabilities without requiring a complete database redesign.
 
-**Houko — Database Schema v1.1: Frozen.**
+**Houko — Database Schema v1.3: Frozen.**
 

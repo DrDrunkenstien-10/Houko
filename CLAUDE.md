@@ -8,13 +8,22 @@ Houko is a personalised multi-sport tracker (Cricket, Football, Formula 1 and Ch
 
 Source documents in `houko-backend/docs/`:
 - [requirements/Houko PRD.md](houko-backend/docs/requirements/Houko%20PRD.md) sets the MVP scope. Section 5 lists what's excluded, e.g. detailed event pages, email notifications and custom reminder times. Don't build excluded features.
-- [database/Houko DB Design Document.md](houko-backend/docs/database/Houko%20DB%20Design%20Document.md) is the PostgreSQL schema (v1.1, **frozen**): 22 tables and their constraints and indexes. Change the structure only through versioned migrations, and only for the reasons in its section 21. Ask before deviating from it.
+- [database/Houko DB Design Document.md](houko-backend/docs/database/Houko%20DB%20Design%20Document.md) is the PostgreSQL schema (v1.3, **frozen**): 23 tables and their constraints and indexes. Change the structure only through versioned migrations, and only for the reasons in its section 21. Ask before deviating from it.
 
 ## Repository layout
 
-The repo root holds one subproject so far: `houko-backend/`, a Spring Boot 4.2 / Java 21 Maven project. Run all Maven commands from `houko-backend/`.
+The repo root holds one subproject so far: `houko-backend/`, a Spring Boot 4.2 / Java 17 Maven project. Run all Maven commands from `houko-backend/`.
 
-The backend is still the generated Spring Initializr skeleton. It has only `HoukoBackendApplication` (package `com.houko.houko`) and a `contextLoads` test, and its sole dependency is `spring-boot-starter`. There is no web layer, database or security yet.
+The backend (package `com.houko.houko`) has Spring MVC, Spring Security as a Clerk JWT resource server, Spring Data JPA and Flyway. Modules so far:
+- `auth/`: `SecurityConfig` and the Clerk JWT validators. `auth/webhook/` holds the Clerk webhook endpoint (`POST /api/v1/webhooks/clerk`, the only unauthenticated route) and the hand-written Svix signature check.
+- `profile/`: the `profiles` and `deleted_users` tables and `GET /api/v1/me`. Other modules use it only through `ProfileService`.
+- `common/`: `GlobalExceptionHandler`, the single `@RestControllerAdvice`. It returns Problem Details and turns unexpected errors into a generic 500.
+
+Modules stay flat (one package each, no controller/service/repository subpackages). That lets entities and repositories be package-private, so Java enforces module boundaries. Split a module only once it grows large.
+
+Errors: a module exception extends Spring's `ErrorResponseException` with its own status (e.g. `ProfileNotFoundException` is 404). Don't add `@ExceptionHandler` methods to controllers, and don't make `common/` import module classes.
+
+Configuration comes from environment variables: `DB_URL` (default `jdbc:postgresql://localhost:5432/houko`), `DB_USERNAME`, `DB_PASSWORD`, `CLERK_ISSUER` (the Clerk Frontend API URL), `CLERK_WEBHOOK_SECRET` (`whsec_…`) and optionally `CLERK_AUTHORIZED_PARTIES` (comma-separated frontend origins). The app won't start without the two Clerk values.
 
 ## Commands (run in `houko-backend/`)
 
@@ -27,22 +36,24 @@ The backend is still the generated Spring Initializr skeleton. It has only `Houk
 ./mvnw package                         # build the jar into target/
 ```
 
+Tests start Postgres in Docker through Testcontainers, so Docker must be running. Integration tests use the `@IntegrationTest` annotation in `src/test/.../support/`. It replaces Clerk's JWKS with a local RSA key (`TestJwtConfig.token(...)` mints tokens), and `SvixSigner` signs test webhooks.
+
 ## Coding guidelines
 
 [houko-backend/docs/backend-coding-guidelines.md](houko-backend/docs/backend-coding-guidelines.md) is the binding guide for backend work. Read it before you make non-trivial changes. Its key points:
 
-- **Target stack:** Java, Maven, Spring Boot, PostgreSQL and Clerk auth. Postgres, Clerk, a migration tool and the web starter are not in `pom.xml` yet. Add them only when a task needs them.
+- **Target stack:** Java, Maven, Spring Boot, PostgreSQL and Clerk auth. Add other dependencies only when a task needs them.
 - **Architecture:** a modular monolith, with packages by business capability rather than by technical layer. The DB design groups its tables into User Management, Sports Catalogue, User Preferences, Events and Results, Standings, Notifications and Data Integrations; these are the natural candidate modules. A module must not reach into another module's repositories or entities. Keep controllers thin. Never expose JPA entities over REST; use request and response DTOs.
 - **Conventions:** use constructor injection, `BigDecimal` for money, `java.time` with UTC, `@ConfigurationProperties` for config, and transactions at the service level. Log through SLF4J and never use `System.out`.
 - **Auth:** verify Clerk JWTs server-side through the JWKS, using Spring Security Resource Server. Use the JWT `sub` as the identity, not the email. Scope every query to the authenticated user.
-- **Persistence:** the ORM and the migration tool (Flyway or Liquibase) are not chosen yet, so ask before picking one. Every schema change goes through migrations, never `ddl-auto=update`. Use Testcontainers for Postgres integration tests.
+- **Persistence:** Spring Data JPA and Flyway. Every schema change is a new `src/main/resources/db/migration/V<n>__*.sql`; never edit an applied migration. Hibernate runs with `ddl-auto=validate`, so `TEXT` columns need `@Column(columnDefinition = "text")`. Upserts that must be idempotent use native `INSERT … ON CONFLICT` queries.
 - **Workflow:** make the smallest change inside the owning module, add tests and migrations, run `./mvnw verify`, then report exactly which checks you ran and their results.
 
 ## Domain rules that span modules
 
 These come from the PRD and DB design. Several features depend on each one.
 
-- **Identity:** Clerk owns all authentication; Houko stores no passwords. `profiles.id` is the Clerk user ID (`TEXT`), and every other table uses a UUID primary key. Profiles are created, updated and deleted by verified Clerk webhooks, which must be idempotent. A created profile also gets default notification preferences (all on), and the default timezone is `Asia/Kolkata`. Deleting a user cascades to their preferences, subscriptions and notification records, but never to sports data.
+- **Identity:** Clerk owns all authentication; Houko stores no passwords. `profiles.id` is the Clerk user ID (`TEXT`), and every other table uses a UUID primary key. Profiles are created, updated and deleted by verified Clerk webhooks, which must be idempotent. A deletion records the ID in `deleted_users`. Later `user.created`/`user.updated` events for that ID are ignored, so out-of-order webhooks can't resurrect a profile. Events older than `profiles.clerk_updated_at` are ignored too, so stale data can't overwrite newer data. Writes for one user are serialized with an advisory lock. A created profile also gets default notification preferences (all on), and the default timezone is `Asia/Kolkata`. Deleting a user cascades to their preferences, subscriptions and notification records, but never to sports data.
 - **Two kinds of following:** following a competition (`user_competitions`) brings in its fixtures, results and standings. Following a team or player (`user_follows`) is *global*: it covers that entity in every competition, without following those competitions. The dashboard and reminders take the union of both and must deduplicate events.
 - **One model for all sports:** teams and players share `entities` (`TEAM`/`PERSON`). Sport-specific detail lives in JSONB columns (`sport_data`, `result_summary`, `statistics`, `metadata`); use JSONB only for fields that don't need relational queries. Multi-level events (F1 weekend → sessions, chess tournament → round → game) use `events.parent_event_id`.
 - **Integrity in the database:** constraints must block cross-sport links and an event whose season belongs to another competition. Use `NULLS NOT DISTINCT` (or `COALESCE` indexes) where `season_id` is nullable.
