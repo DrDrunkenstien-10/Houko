@@ -12,7 +12,9 @@ Source documents in `houko-backend/docs/`:
 
 ## Repository layout
 
-The repo root holds one subproject so far: `houko-backend/`, a Spring Boot 4.2 / Java 17 Maven project. Run all Maven commands from `houko-backend/`.
+The repo root holds two subprojects:
+- `houko-backend/`: a Spring Boot 4.2 / Java 17 Maven project. Run all Maven commands from `houko-backend/`.
+- `houko-frontend/`: a React 19 + Vite 8 + TypeScript PWA (npm). Run all npm commands from `houko-frontend/`. It has no styling library or auth wiring yet.
 
 The backend (package `com.houko.houko`) has Spring MVC, Spring Security as a Clerk JWT resource server, Spring Data JPA and Flyway. Modules so far:
 - `auth/`: `SecurityConfig` and the Clerk JWT validators. `auth/webhook/` holds the Clerk webhook endpoint (`POST /api/v1/webhooks/clerk`, the only unauthenticated route) and the hand-written Svix signature check.
@@ -40,6 +42,19 @@ Configuration comes from environment variables: `DB_URL` (default `jdbc:postgres
 
 Tests start Postgres in Docker through Testcontainers, so Docker must be running. Integration tests use the `@IntegrationTest` annotation in `src/test/.../support/`. It replaces Clerk's JWKS with a local RSA key (`TestJwtConfig.token(...)` mints tokens), and `SvixSigner` signs test webhooks.
 
+## Frontend commands (run in `houko-frontend/`)
+
+```bash
+npm run dev                  # dev server on http://localhost:3000; proxies /api to the backend on :8080
+npm run build                # type-check (tsc -b) + production build into dist/, including the service worker
+npm run lint                 # oxlint
+npm test                     # Vitest + Testing Library (jsdom)
+npm run preview              # serve dist/ on :3000 (use this to check PWA/service-worker behaviour)
+npm run generate-pwa-assets  # regenerate icons in public/ from public/favicon.svg
+```
+
+Port 3000 matches `houko.clerk.authorized-parties` in the backend's local profile. The PWA comes from `vite-plugin-pwa` (`generateSW`, auto-update). Its service worker never serves `/api/` from the cache. Push reminders will need a custom service worker, so the plugin will switch to the `injectManifest` strategy when that feature is built.
+
 ## Git workflow
 
 `main` holds only stable code. Never commit to it directly. Do each piece of work on a short-lived branch off `main`, named by type with a short kebab-case description:
@@ -49,7 +64,7 @@ Tests start Postgres in Docker through Testcontainers, so Docker must be running
 - `refactor/<name>`: restructuring without behaviour change
 - `chore/<name>`, `docs/<name>`, `test/<name>`: build/config, documentation, tests only
 
-Merge into `main` only once `./mvnw verify` passes, then delete the branch.
+Merge into `main` only once `./mvnw verify` passes (backend changes) and `npm run lint && npm test && npm run build` passes (frontend changes), then delete the branch.
 
 ## Coding guidelines
 
