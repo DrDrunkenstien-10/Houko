@@ -17,6 +17,8 @@ The repo root holds one subproject so far: `houko-backend/`, a Spring Boot 4.2 /
 The backend (package `com.houko.houko`) has Spring MVC, Spring Security as a Clerk JWT resource server, Spring Data JPA and Flyway. Modules so far:
 - `auth/`: `SecurityConfig` and the Clerk JWT validators. `auth/webhook/` holds the Clerk webhook endpoint (`POST /api/v1/webhooks/clerk`, the only unauthenticated route) and the hand-written Svix signature check.
 - `profile/`: the `profiles` and `deleted_users` tables and `GET /api/v1/me`. Other modules use it only through `ProfileService`.
+- `catalogue/`: the `sports` table (seeded by migration; API clients address sports by slug, since UUIDs differ per database) and `GET /api/v1/sports`. Other modules use it only through `CatalogueService`.
+- `preference/`: the `user_sports` table and `GET`/`PUT /api/v1/me/sports` (PUT replaces the whole selection; at least one sport). The DB design groups `user_sports` under User Management, but this module owns it so it can also own `user_competitions` and `user_follows` later. Planned for competition selection: a removal-impact preview, and a PUT flag that also removes follows in the dropped sports.
 - `common/`: `GlobalExceptionHandler`, the single `@RestControllerAdvice`. It returns Problem Details and turns unexpected errors into a generic 500.
 
 Modules stay flat (one package each, no controller/service/repository subpackages). That lets entities and repositories be package-private, so Java enforces module boundaries. Split a module only once it grows large.
@@ -37,6 +39,17 @@ Configuration comes from environment variables: `DB_URL` (default `jdbc:postgres
 ```
 
 Tests start Postgres in Docker through Testcontainers, so Docker must be running. Integration tests use the `@IntegrationTest` annotation in `src/test/.../support/`. It replaces Clerk's JWKS with a local RSA key (`TestJwtConfig.token(...)` mints tokens), and `SvixSigner` signs test webhooks.
+
+## Git workflow
+
+`main` holds only stable code. Never commit to it directly. Do each piece of work on a short-lived branch off `main`, named by type with a short kebab-case description:
+
+- `feature/<name>`: new functionality, e.g. `feature/sports-selection`
+- `bugfix/<name>`: bug fixes
+- `refactor/<name>`: restructuring without behaviour change
+- `chore/<name>`, `docs/<name>`, `test/<name>`: build/config, documentation, tests only
+
+Merge into `main` only once `./mvnw verify` passes, then delete the branch.
 
 ## Coding guidelines
 

@@ -23,6 +23,20 @@ public class ProfileService {
 	}
 
 	/**
+	 * Takes the per-user write lock for the caller's transaction, which webhooks
+	 * also take, so a concurrent deletion or another write for the same user
+	 * waits until it commits. Call it inside a transaction.
+	 * @throws ProfileNotFoundException if the profile doesn't exist
+	 */
+	@Transactional
+	public void lockExistingProfile(String userId) {
+		profileRepository.lockUser(userId);
+		if (!profileRepository.existsById(userId)) {
+			throw new ProfileNotFoundException();
+		}
+	}
+
+	/**
 	 * Creates or updates the profile. Does nothing if the user was already deleted
 	 * or the profile already reflects a newer Clerk event.
 	 * @param clerkUpdatedAt the user's {@code updated_at} from the Clerk event, or null if absent

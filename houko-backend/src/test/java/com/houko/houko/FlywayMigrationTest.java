@@ -24,8 +24,20 @@ class FlywayMigrationTest {
 
 		assertThat(history).extracting(row -> row.get("script"))
 			.containsExactly("V1__create_profiles_table.sql", "V2__create_deleted_users_table.sql",
-					"V3__add_clerk_updated_at_to_profiles.sql");
+					"V3__add_clerk_updated_at_to_profiles.sql", "V4__create_sports_table.sql",
+					"V5__create_user_sports_table.sql");
 		assertThat(history).allSatisfy(row -> assertThat(row.get("success")).isEqualTo(true));
+	}
+
+	@Test
+	void seedsSupportedSports() {
+		List<Map<String, Object>> sports = jdbc.queryForList("SELECT name, slug, is_active FROM sports ORDER BY slug");
+
+		assertThat(sports).extracting(row -> row.get("slug"))
+			.containsExactly("chess", "cricket", "football", "formula1");
+		assertThat(sports).extracting(row -> row.get("name"))
+			.containsExactly("Chess", "Cricket", "Football", "Formula 1");
+		assertThat(sports).allSatisfy(row -> assertThat(row.get("is_active")).isEqualTo(true));
 	}
 
 	@Test
