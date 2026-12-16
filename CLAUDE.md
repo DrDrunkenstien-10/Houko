@@ -14,7 +14,7 @@ Source documents in `houko-backend/docs/`:
 
 The repo root holds two subprojects:
 - `houko-backend/`: a Spring Boot 4.2 / Java 17 Maven project. Run all Maven commands from `houko-backend/`.
-- `houko-frontend/`: a React 19 + Vite 8 + TypeScript PWA (npm). Run all npm commands from `houko-frontend/`. It has no styling library or auth wiring yet.
+- `houko-frontend/`: a React 19 + Vite 8 + TypeScript PWA (npm). Run all npm commands from `houko-frontend/`. Styled with Tailwind CSS v4.
 
 The backend (package `com.houko.houko`) has Spring MVC, Spring Security as a Clerk JWT resource server, Spring Data JPA and Flyway. Modules so far:
 - `auth/`: `SecurityConfig` and the Clerk JWT validators. `auth/webhook/` holds the Clerk webhook endpoint (`POST /api/v1/webhooks/clerk`, the only unauthenticated route) and the hand-written Svix signature check.
@@ -45,7 +45,7 @@ Tests start Postgres in Docker through Testcontainers, so Docker must be running
 ## Frontend commands (run in `houko-frontend/`)
 
 ```bash
-npm run dev                  # dev server on http://localhost:3000; proxies /api to the backend on :8080
+npm run dev                  # dev server on http://localhost:3000; proxies /api to the backend on :4000
 npm run build                # type-check (tsc -b) + production build into dist/, including the service worker
 npm run lint                 # oxlint
 npm test                     # Vitest + Testing Library (jsdom)
@@ -53,7 +53,17 @@ npm run preview              # serve dist/ on :3000 (use this to check PWA/servi
 npm run generate-pwa-assets  # regenerate icons in public/ from public/favicon.svg
 ```
 
-Port 3000 matches `houko.clerk.authorized-parties` in the backend's local profile. The PWA comes from `vite-plugin-pwa` (`generateSW`, auto-update). Its service worker never serves `/api/` from the cache. Push reminders will need a custom service worker, so the plugin will switch to the `injectManifest` strategy when that feature is built.
+Port 3000 matches `houko.clerk.authorized-parties` in the backend's local profile. The backend runs on :4000 because :8080 is taken by another local project. `npm run dev` needs `VITE_CLERK_PUBLISHABLE_KEY` in `houko-frontend/.env.local` (see `.env.example`).
+
+Frontend structure (`src/`), by feature like the backend:
+- `main.tsx`: `BrowserRouter` → `auth/ClerkWithRouter` (`ClerkProvider` wired to React Router) → `App`.
+- `App.tsx`: header and routes. `/sign-in/*` and `/sign-up/*` are Clerk's `<SignIn>`/`<SignUp>` (forgot password included). `/` is the home page. App pages are wrapped in `auth/RequireAuth`, which redirects signed-out users to `/sign-in?redirect_url=<router location>`. Don't use Clerk's `<RedirectToSignIn>`: it reads the browser URL, which during sign-out is already `/sign-in`, so signing in again loops back to the sign-in page. Account management (sign out, password, delete account) is Clerk's `<UserButton>` in the header, which opens "Manage account" as a modal; there is no `/settings` route yet. A Houko settings page (sports and notification preferences, PRD 3.7) will be our own page when those features are built.
+- `api/client.ts`: `apiFetch(path, getToken)` sends the Clerk token as a bearer token and throws `ApiError` (with the backend's Problem Details) on non-2xx. Pass it `useAuth().getToken`.
+- `profile/`: `useProfile` loads `GET /api/v1/me`. A 404 right after sign-up means Clerk's webhook hasn't created the profile yet, so it retries every 2 s up to 5 times.
+- Styling: Tailwind v4 through `@tailwindcss/vite`. `src/index.css` defines semantic colour tokens (`--background`, `--surface`, `--foreground`, `--muted-foreground`, `--border`, `--input`, `--primary`, `--danger`) with light/dark values from `prefers-color-scheme`, exposed as Tailwind colours (`bg-surface`, `text-muted-foreground`, …). Use these tokens, not raw palette colours. Clerk's components keep Clerk's default colours, and the token values are copied from what that default theme renders (neutral greys; charcoal primary in light mode, white in dark), so the app matches Clerk. `auth/clerkAppearance.ts` only sets the font, corner radius and the `clerk` CSS layer, which sits below Tailwind's utilities. Shared UI lives in `components/` (`Logo`, `Spinner`).
+- Tests mock `@clerk/react` with `src/test-utils/clerkMock.tsx` (`vi.mock('@clerk/react', …)`, with `clerkAuth` holding the signed-in state) and stub `fetch`.
+
+React Router is v7, not v8: v8 needs Node ≥ 22.22 and this machine has 22.17. The PWA comes from `vite-plugin-pwa` (`generateSW`, auto-update). Its service worker never serves `/api/` from the cache. Push reminders will need a custom service worker, so the plugin will switch to the `injectManifest` strategy when that feature is built.
 
 ## Git workflow
 

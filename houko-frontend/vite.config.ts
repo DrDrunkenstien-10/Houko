@@ -1,4 +1,5 @@
 /// <reference types="vitest/config" />
+import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -7,6 +8,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   plugins: [
     react(),
+    tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
@@ -35,7 +37,7 @@ export default defineConfig({
     // Matches houko.clerk.authorized-parties in the backend's local profile.
     port: 3000,
     strictPort: true,
-    proxy: { '/api': 'http://localhost:8080' },
+    proxy: { '/api': 'http://localhost:4000' },
   },
   preview: { port: 3000, strictPort: true },
   test: {
