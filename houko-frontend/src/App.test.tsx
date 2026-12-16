@@ -6,9 +6,21 @@ import { clerkAuth } from './test-utils/clerkMock.tsx'
 
 vi.mock('@clerk/react', async () => (await import('./test-utils/clerkMock.tsx')).clerkMockModule)
 
+const chess = { id: 's1', slug: 'chess', name: 'Chess' }
+
+/** Answers the backend's GET endpoints; `mySports` is the user's saved selection. */
+function stubApi(mySports = [chess]) {
+  const responses: Record<string, unknown> = {
+    '/api/v1/me': { id: 'user_1', displayName: 'Ada', timezone: 'Asia/Kolkata', createdAt: '2026-12-01T10:00:00Z' },
+    '/api/v1/me/sports': { sports: mySports },
+    '/api/v1/sports': [chess],
+  }
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(responses[path]))))
+}
+
 beforeEach(() => {
   Object.assign(clerkAuth, { isLoaded: true, isSignedIn: true })
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'user_1', displayName: 'Ada', timezone: 'Asia/Kolkata', createdAt: '2026-12-01T10:00:00Z' }))))
+  stubApi()
 })
 
 function CurrentUrl() {
@@ -55,4 +67,17 @@ test('shows Clerk sign-in and sign-up screens', () => {
 test('sends unknown paths to the home page', async () => {
   renderAt('/nope')
   expect(await screen.findByRole('heading', { name: 'Welcome, Ada' })).toBeInTheDocument()
+})
+
+test('sends a user who has not chosen sports to onboarding', async () => {
+  stubApi([])
+  renderAt('/')
+  expect(await screen.findByRole('heading', { name: 'Which sports do you follow?' })).toBeInTheDocument()
+  expect(screen.getByLabelText('current url')).toHaveTextContent('/onboarding/sports')
+})
+
+test('shows the onboarding screen to signed-in users only', () => {
+  clerkAuth.isSignedIn = false
+  renderAt('/onboarding/sports')
+  expect(screen.getByText('Clerk sign-in')).toBeInTheDocument()
 })

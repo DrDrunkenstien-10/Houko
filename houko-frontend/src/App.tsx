@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router'
 import { RequireAuth } from './auth/RequireAuth.tsx'
 import { Logo } from './components/Logo.tsx'
+import { RequireOnboarding } from './preference/RequireOnboarding.tsx'
+import { SportsOnboardingPage } from './preference/SportsOnboardingPage.tsx'
 import { HomePage } from './profile/HomePage.tsx'
 
 /** Centres Clerk's sign-in and sign-up cards in the space below the header. */
@@ -53,7 +55,19 @@ function App() {
             element={
               <RequireAuth>
                 <Page>
-                  <HomePage />
+                  <RequireOnboarding>
+                    <HomePage />
+                  </RequireOnboarding>
+                </Page>
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/onboarding/sports"
+            element={
+              <RequireAuth>
+                <Page>
+                  <SportsOnboardingPage />
                 </Page>
               </RequireAuth>
             }
