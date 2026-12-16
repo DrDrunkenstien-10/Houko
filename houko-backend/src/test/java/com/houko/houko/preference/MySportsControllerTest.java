@@ -177,6 +177,21 @@ class MySportsControllerTest {
 	}
 
 	@Test
+	void droppingASportUnfollowsItsTeamsAndPlayers() throws Exception {
+		putSports(USER, "[\"cricket\", \"football\"]").andExpect(status().isOk());
+		jdbc.update("""
+				INSERT INTO user_follows (user_id, entity_id)
+				SELECT ?, id FROM entities WHERE name IN ('Mumbai Indians', 'Barcelona')
+				""", USER);
+
+		putSports(USER, "[\"football\"]").andExpect(status().isOk());
+
+		assertThat(jdbc.queryForList("""
+				SELECT e.name FROM user_follows uf JOIN entities e ON e.id = uf.entity_id WHERE uf.user_id = ?
+				""", String.class, USER)).containsExactly("Barcelona");
+	}
+
+	@Test
 	void userDeletionRemovesSelection() throws Exception {
 		putSports(USER, "[\"chess\", \"football\"]").andExpect(status().isOk());
 

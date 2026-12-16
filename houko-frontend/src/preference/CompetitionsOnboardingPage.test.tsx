@@ -40,7 +40,7 @@ function renderPage() {
       <Routes>
         <Route path="/onboarding/competitions" element={<CompetitionsOnboardingPage />} />
         <Route path="/onboarding/sports" element={<p>Sports step</p>} />
-        <Route path="/" element={<p>Home page</p>} />
+        <Route path="/onboarding/teams" element={<p>Teams step</p>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -77,13 +77,13 @@ test('pre-selects competitions the user already follows', async () => {
   expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
 })
 
-test('saves the selection and goes to the home page', async () => {
+test('saves the selection and goes to the teams step', async () => {
   const fetchMock = stubApi({ myCompetitions: [laLiga] })
   renderPage()
 
   await selectAndContinue('Indian Premier League')
 
-  expect(await screen.findByText('Home page')).toBeInTheDocument()
+  expect(await screen.findByText('Teams step')).toBeInTheDocument()
   const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
   expect(put[0]).toBe('/api/v1/me/competitions')
   expect(JSON.parse(put[1]!.body as string)).toEqual({ competitionIds: ['c1', 'c2'] })

@@ -14,7 +14,7 @@ type LoadState =
   /** One group per selected sport, in the order the backend lists the user's sports. */
   | { status: 'ready'; groups: { sport: Sport; competitions: Competition[] }[] }
 
-/** Onboarding step 2 (PRD 4.1): the user picks competitions within their sports. */
+/** Onboarding step 2 (PRD 4.1): the user picks competitions within their sports, then goes on to teams and players. */
 export function CompetitionsOnboardingPage() {
   const { getToken } = useAuth()
   const navigate = useNavigate()
@@ -84,7 +84,7 @@ export function CompetitionsOnboardingPage() {
     setSaveError(null)
     try {
       await saveMyCompetitions(getToken, visibleSelected.map((competition) => competition.id))
-      navigate('/', { replace: true })
+      navigate('/onboarding/teams', { replace: true })
     } catch (error) {
       setSaving(false)
       setSaveError(saveErrorMessage(error))

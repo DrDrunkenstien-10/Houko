@@ -6,6 +6,7 @@ import { Logo } from './components/Logo.tsx'
 import { CompetitionsOnboardingPage } from './preference/CompetitionsOnboardingPage.tsx'
 import { RequireOnboarding } from './preference/RequireOnboarding.tsx'
 import { SportsOnboardingPage } from './preference/SportsOnboardingPage.tsx'
+import { TeamsOnboardingPage } from './preference/TeamsOnboardingPage.tsx'
 import { HomePage } from './profile/HomePage.tsx'
 
 /** Centres Clerk's sign-in and sign-up cards in the space below the header. */
@@ -79,6 +80,16 @@ function App() {
               <RequireAuth>
                 <Page>
                   <CompetitionsOnboardingPage />
+                </Page>
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/onboarding/teams"
+            element={
+              <RequireAuth>
+                <Page>
+                  <TeamsOnboardingPage />
                 </Page>
               </RequireAuth>
             }

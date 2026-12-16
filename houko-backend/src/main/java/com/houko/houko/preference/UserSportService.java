@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 
 import com.houko.houko.catalogue.CatalogueService;
 import com.houko.houko.catalogue.CompetitionResponse;
+import com.houko.houko.catalogue.EntityResponse;
 import com.houko.houko.catalogue.SportResponse;
 import com.houko.houko.profile.ProfileService;
 
@@ -22,14 +23,18 @@ class UserSportService {
 
 	private final UserCompetitionRepository userCompetitionRepository;
 
+	private final UserFollowRepository userFollowRepository;
+
 	private final CatalogueService catalogueService;
 
 	private final ProfileService profileService;
 
 	UserSportService(UserSportRepository userSportRepository, UserCompetitionRepository userCompetitionRepository,
-			CatalogueService catalogueService, ProfileService profileService) {
+			UserFollowRepository userFollowRepository, CatalogueService catalogueService,
+			ProfileService profileService) {
 		this.userSportRepository = userSportRepository;
 		this.userCompetitionRepository = userCompetitionRepository;
+		this.userFollowRepository = userFollowRepository;
 		this.catalogueService = catalogueService;
 		this.profileService = profileService;
 	}
@@ -41,7 +46,8 @@ class UserSportService {
 
 	/**
 	 * Makes the given sports the user's whole selection, and unfollows the
-	 * competitions in any sport it drops (the frontend warns the user first).
+	 * competitions, teams and players in any sport it drops (the frontend warns
+	 * the user first).
 	 * Sports that stay selected keep their original selection time. Safe to repeat.
 	 * @param slugs at least one active sport's slug; duplicates are ignored
 	 */
@@ -50,21 +56,30 @@ class UserSportService {
 		List<SportResponse> sports = catalogueService.resolveActiveSports(slugs);
 		List<UUID> sportIds = sports.stream().map(SportResponse::id).toList();
 		profileService.lockExistingProfile(userId);
-		removeCompetitionsOutside(userId, sports.stream().map(SportResponse::slug).collect(Collectors.toSet()));
+		unfollowOutside(userId, sports.stream().map(SportResponse::slug).collect(Collectors.toSet()));
 		userSportRepository.deleteAllExcept(userId, sportIds);
 		sportIds.forEach(sportId -> userSportRepository.insertIfAbsent(userId, sportId));
 		return catalogueService.findSports(sportIds);
 	}
 
-	private void removeCompetitionsOutside(String userId, Set<String> sportSlugs) {
-		List<UUID> dropped = catalogueService
+	private void unfollowOutside(String userId, Set<String> sportSlugs) {
+		List<UUID> droppedCompetitions = catalogueService
 			.findCompetitions(userCompetitionRepository.findCompetitionIdsByUserId(userId))
 			.stream()
 			.filter(c -> !sportSlugs.contains(c.sportSlug()))
 			.map(CompetitionResponse::id)
 			.toList();
-		if (!dropped.isEmpty()) {
-			userCompetitionRepository.deleteSome(userId, dropped);
+		if (!droppedCompetitions.isEmpty()) {
+			userCompetitionRepository.deleteSome(userId, droppedCompetitions);
+		}
+
+		List<UUID> droppedEntities = catalogueService.findEntities(userFollowRepository.findEntityIdsByUserId(userId))
+			.stream()
+			.filter(e -> !sportSlugs.contains(e.sportSlug()))
+			.map(EntityResponse::id)
+			.toList();
+		if (!droppedEntities.isEmpty()) {
+			userFollowRepository.deleteSome(userId, droppedEntities);
 		}
 	}
 

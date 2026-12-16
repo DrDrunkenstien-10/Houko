@@ -17,6 +17,7 @@ function stubApi({ mySports = [chess], myCompetitions = [candidates] } = {}) {
     '/api/v1/sports': [chess],
     '/api/v1/me/competitions': { competitions: myCompetitions },
     '/api/v1/competitions': [candidates],
+    '/api/v1/me/follows': { follows: [] },
   }
   vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(responses[path]))))
 }

@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -20,9 +21,13 @@ public class CatalogueService {
 
 	private final CompetitionRepository competitionRepository;
 
-	CatalogueService(SportRepository sportRepository, CompetitionRepository competitionRepository) {
+	private final SportEntityRepository entityRepository;
+
+	CatalogueService(SportRepository sportRepository, CompetitionRepository competitionRepository,
+			SportEntityRepository entityRepository) {
 		this.sportRepository = sportRepository;
 		this.competitionRepository = competitionRepository;
+		this.entityRepository = entityRepository;
 	}
 
 	@Transactional(readOnly = true)
@@ -91,17 +96,84 @@ public class CatalogueService {
 		return toResponses(competitionRepository.findAllById(ids));
 	}
 
+	/**
+	 * The active teams and players of each competition's current season (or with
+	 * no season), one group per competition in {@link #resolveActiveCompetitions}
+	 * order, entities ordered by name. An entity in several competitions appears
+	 * in each group.
+	 * @throws UnknownCompetitionException if any id is unknown or its competition is inactive
+	 */
+	@Transactional(readOnly = true)
+	public List<CompetitionEntitiesResponse> listCurrentEntities(Collection<UUID> competitionIds) {
+		List<CompetitionResponse> competitions = resolveActiveCompetitions(competitionIds);
+		List<SportEntityRepository.Membership> memberships = entityRepository
+			.findCurrentMemberships(Set.copyOf(competitionIds));
+		Set<UUID> entityIds = memberships.stream()
+			.map(SportEntityRepository.Membership::getEntityId)
+			.collect(Collectors.toSet());
+		Map<UUID, EntityResponse> entities = entityIds.isEmpty() ? Map.of()
+				: toEntityResponses(entityRepository.findByIdInAndActiveTrue(entityIds)).stream()
+					.collect(Collectors.toMap(EntityResponse::id, Function.identity()));
+		return competitions.stream()
+			.map(competition -> new CompetitionEntitiesResponse(competition.id(), memberships.stream()
+				.filter(m -> m.getCompetitionId().equals(competition.id()))
+				.map(m -> entities.get(m.getEntityId()))
+				.filter(Objects::nonNull)
+				.sorted(Comparator.comparing(EntityResponse::name))
+				.toList()))
+			.toList();
+	}
+
+	/**
+	 * Looks up active teams and players by id.
+	 * @throws UnknownEntityException if any id is unknown or its entity is inactive
+	 */
+	@Transactional(readOnly = true)
+	public List<EntityResponse> resolveActiveEntities(Collection<UUID> ids) {
+		Set<UUID> requested = Set.copyOf(ids);
+		if (requested.isEmpty()) {
+			return List.of();
+		}
+		List<SportEntity> found = entityRepository.findByIdInAndActiveTrue(requested);
+		if (found.size() != requested.size()) {
+			Set<UUID> foundIds = found.stream().map(SportEntity::getId).collect(Collectors.toSet());
+			throw new UnknownEntityException(requested.stream().filter(id -> !foundIds.contains(id)).toList());
+		}
+		return toEntityResponses(found);
+	}
+
+	/** The teams and players with these ids, active or not, ordered by name. */
+	@Transactional(readOnly = true)
+	public List<EntityResponse> findEntities(Collection<UUID> ids) {
+		if (ids.isEmpty()) {
+			return List.of();
+		}
+		return toEntityResponses(entityRepository.findAllById(ids));
+	}
+
+	/** Fills in the sport with one query for all the entities' sports. */
+	private List<EntityResponse> toEntityResponses(List<SportEntity> entities) {
+		Map<UUID, Sport> sports = sportsById(entities.stream().map(SportEntity::getSportId).collect(Collectors.toSet()));
+		return entities.stream()
+			.sorted(Comparator.comparing(SportEntity::getName))
+			.map(e -> new EntityResponse(e.getId(), sports.get(e.getSportId()).getSlug(), e.getName(),
+					e.getEntityType(), e.getCountry()))
+			.toList();
+	}
+
 	/** Fills in the sport with one query for all the competitions' sports. */
 	private List<CompetitionResponse> toResponses(List<Competition> competitions) {
-		Set<UUID> sportIds = competitions.stream().map(Competition::getSportId).collect(Collectors.toSet());
-		Map<UUID, Sport> sports = sportRepository.findAllById(sportIds)
-			.stream()
-			.collect(Collectors.toMap(Sport::getId, Function.identity()));
+		Map<UUID, Sport> sports = sportsById(
+				competitions.stream().map(Competition::getSportId).collect(Collectors.toSet()));
 		return competitions.stream()
 			.sorted(Comparator.comparing((Competition c) -> sports.get(c.getSportId()).getName())
 				.thenComparing(Competition::getName))
 			.map(c -> new CompetitionResponse(c.getId(), sports.get(c.getSportId()).getSlug(), c.getSlug(), c.getName()))
 			.toList();
+	}
+
+	private Map<UUID, Sport> sportsById(Set<UUID> ids) {
+		return sportRepository.findAllById(ids).stream().collect(Collectors.toMap(Sport::getId, Function.identity()));
 	}
 
 }

@@ -18,11 +18,14 @@ function json(body: unknown, status = 200) {
 
 const ipl = { id: 'c1', sportSlug: 'cricket', slug: 'ipl', name: 'Indian Premier League' }
 const laLiga = { id: 'c2', sportSlug: 'football', slug: 'la-liga', name: 'La Liga' }
+const mumbaiIndians = { id: 'e1', sportSlug: 'cricket', name: 'Mumbai Indians', type: 'TEAM', country: 'India' }
+const barcelona = { id: 'e2', sportSlug: 'football', name: 'Barcelona', type: 'TEAM', country: 'Spain' }
 
 /** Answers GETs from the given selections; PUTs get `putResponse`. */
 function stubApi({
   mine = [] as typeof sports,
   myCompetitions = [] as (typeof ipl)[],
+  myFollows = [] as (typeof barcelona)[],
   putResponse = () => json({ sports: [] }),
 } = {}) {
   const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
@@ -30,6 +33,7 @@ function stubApi({
     if (path === '/api/v1/sports') return json(sports)
     if (path === '/api/v1/me/sports') return json({ sports: mine })
     if (path === '/api/v1/me/competitions') return json({ competitions: myCompetitions })
+    if (path === '/api/v1/me/follows') return json({ follows: myFollows })
     throw new Error(`Unexpected request ${path}`)
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -127,18 +131,24 @@ test('shows a load error with a working Retry button', async () => {
   expect(await screen.findByRole('checkbox', { name: 'Chess' })).toBeInTheDocument()
 })
 
-test('asks before unfollowing the competitions of a removed sport, and Cancel saves nothing', async () => {
-  const fetchMock = stubApi({ mine: [sports[1], sports[2]], myCompetitions: [ipl, laLiga] })
+test('asks before unfollowing the competitions and teams of a removed sport, and Cancel saves nothing', async () => {
+  const fetchMock = stubApi({
+    mine: [sports[1], sports[2]],
+    myCompetitions: [ipl, laLiga],
+    myFollows: [mumbaiIndians, barcelona],
+  })
   renderPage()
 
   ;(await screen.findByRole('checkbox', { name: 'Cricket' })).click()
   await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Cricket' })).not.toBeChecked())
   screen.getByRole('button', { name: 'Continue' }).click()
 
-  const dialog = await screen.findByRole('alertdialog', { name: 'Unfollow these competitions?' })
+  const dialog = await screen.findByRole('alertdialog', { name: 'Unfollow these?' })
   expect(dialog).toHaveTextContent('Removing Cricket also unfollows:')
   expect(dialog).toHaveTextContent('Indian Premier League')
+  expect(dialog).toHaveTextContent('Mumbai Indians')
   expect(dialog).not.toHaveTextContent('La Liga')
+  expect(dialog).not.toHaveTextContent('Barcelona')
   expect(dialog).toHaveFocus()
 
   screen.getByRole('button', { name: 'Cancel' }).click()
@@ -171,4 +181,15 @@ test('saves without asking when the removed sport has no followed competitions',
 
   expect(await screen.findByText('Competitions step')).toBeInTheDocument()
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+})
+
+test('asks when the removed sport has only followed teams or players', async () => {
+  stubApi({ mine: [sports[1], sports[2]], myFollows: [mumbaiIndians] })
+  renderPage()
+
+  ;(await screen.findByRole('checkbox', { name: 'Cricket' })).click()
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Cricket' })).not.toBeChecked())
+  screen.getByRole('button', { name: 'Continue' }).click()
+
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('Mumbai Indians')
 })

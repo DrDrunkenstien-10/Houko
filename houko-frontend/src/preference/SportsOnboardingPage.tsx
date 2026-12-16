@@ -4,15 +4,25 @@ import { useNavigate } from 'react-router'
 import { ErrorAlert } from '../components/ErrorAlert.tsx'
 import { SelectableCard } from '../components/SelectableCard.tsx'
 import { Spinner } from '../components/Spinner.tsx'
-import { fetchMyCompetitions, type Competition } from './competitions.ts'
+import { fetchMyCompetitions } from './competitions.ts'
+import { fetchMyFollows } from './follows.ts'
 import { saveErrorMessage } from './saveErrorMessage.ts'
 import { fetchMySports, fetchSports, saveMySports, type Sport } from './sports.ts'
 
 type LoadState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  /** `savedSlugs` and `myCompetitions` are what's stored, to warn about competitions a removed sport takes along. */
-  | { status: 'ready'; sports: Sport[]; savedSlugs: ReadonlySet<string>; myCompetitions: Competition[] }
+  /**
+   * `savedSlugs` and `followed` (the user's competitions, teams and players) are what's stored, to warn about the
+   * follows a removed sport takes along.
+   */
+  | { status: 'ready'; sports: Sport[]; savedSlugs: ReadonlySet<string>; followed: Followed[] }
+
+interface Followed {
+  id: string
+  name: string
+  sportSlug: string
+}
 
 const listFormat = new Intl.ListFormat('en', { type: 'conjunction' })
 
@@ -34,11 +44,12 @@ export function SportsOnboardingPage() {
       fetchSports(getToken, controller.signal),
       fetchMySports(getToken, controller.signal),
       fetchMyCompetitions(getToken, controller.signal),
+      fetchMyFollows(getToken, controller.signal),
     ])
-      .then(([sports, mine, myCompetitions]) => {
+      .then(([sports, mine, { competitions }, { follows }]) => {
         const savedSlugs = new Set(mine.sports.map((sport) => sport.slug))
         setSelected(savedSlugs)
-        setLoad({ status: 'ready', sports, savedSlugs, myCompetitions: myCompetitions.competitions })
+        setLoad({ status: 'ready', sports, savedSlugs, followed: [...competitions, ...follows] })
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
@@ -64,9 +75,9 @@ export function SportsOnboardingPage() {
     )
   }
 
-  const { sports, savedSlugs, myCompetitions } = load
-  // Saving drops the competitions of every sport the user unchecks, so they confirm that first.
-  const dropped = myCompetitions.filter((c) => savedSlugs.has(c.sportSlug) && !selected.has(c.sportSlug))
+  const { sports, savedSlugs, followed } = load
+  // Saving unfollows the competitions, teams and players of every sport the user unchecks, so they confirm first.
+  const dropped = followed.filter((f) => savedSlugs.has(f.sportSlug) && !selected.has(f.sportSlug))
   const droppedSports = sports.filter((sport) => dropped.some((c) => c.sportSlug === sport.slug))
 
   function toggle(slug: string) {
@@ -137,13 +148,13 @@ export function SportsOnboardingPage() {
           className="rounded-xl border border-border bg-surface p-5 shadow-sm focus:outline-none"
         >
           <h2 id="remove-sports-title" className="font-semibold">
-            Unfollow these competitions?
+            Unfollow these?
           </h2>
           <div id="remove-sports-description" className="mt-2 text-sm text-muted-foreground">
             <p>Removing {listFormat.format(droppedSports.map((sport) => sport.name))} also unfollows:</p>
             <ul className="mt-2 list-disc pl-5 text-foreground">
-              {dropped.map((competition) => (
-                <li key={competition.id}>{competition.name}</li>
+              {dropped.map((item) => (
+                <li key={item.id}>{item.name}</li>
               ))}
             </ul>
           </div>
