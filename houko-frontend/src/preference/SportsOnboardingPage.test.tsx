@@ -16,12 +16,20 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status })
 }
 
-/** Answers GETs from the given selection; PUTs get `putResponse`. */
-function stubApi({ mine = [] as typeof sports, putResponse = () => json({ sports: [] }) } = {}) {
+const ipl = { id: 'c1', sportSlug: 'cricket', slug: 'ipl', name: 'Indian Premier League' }
+const laLiga = { id: 'c2', sportSlug: 'football', slug: 'la-liga', name: 'La Liga' }
+
+/** Answers GETs from the given selections; PUTs get `putResponse`. */
+function stubApi({
+  mine = [] as typeof sports,
+  myCompetitions = [] as (typeof ipl)[],
+  putResponse = () => json({ sports: [] }),
+} = {}) {
   const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
     if (init?.method === 'PUT') return putResponse()
     if (path === '/api/v1/sports') return json(sports)
     if (path === '/api/v1/me/sports') return json({ sports: mine })
+    if (path === '/api/v1/me/competitions') return json({ competitions: myCompetitions })
     throw new Error(`Unexpected request ${path}`)
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -33,7 +41,7 @@ function renderPage() {
     <MemoryRouter initialEntries={['/onboarding/sports']}>
       <Routes>
         <Route path="/onboarding/sports" element={<SportsOnboardingPage />} />
-        <Route path="/" element={<p>Home page</p>} />
+        <Route path="/onboarding/competitions" element={<p>Competitions step</p>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -68,7 +76,7 @@ test('pre-selects sports the user already chose', async () => {
   expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
 })
 
-test('saves the selection and goes to the home page', async () => {
+test('saves the selection and goes to the competitions step', async () => {
   const fetchMock = stubApi()
   renderPage()
 
@@ -77,7 +85,7 @@ test('saves the selection and goes to the home page', async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled())
   screen.getByRole('button', { name: 'Continue' }).click()
 
-  expect(await screen.findByText('Home page')).toBeInTheDocument()
+  expect(await screen.findByText('Competitions step')).toBeInTheDocument()
   const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
   expect(put[0]).toBe('/api/v1/me/sports')
   expect(new Headers(put[1]!.headers).get('Content-Type')).toBe('application/json')
@@ -117,4 +125,50 @@ test('shows a load error with a working Retry button', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('An unexpected error occurred')
   screen.getByRole('button', { name: 'Retry' }).click()
   expect(await screen.findByRole('checkbox', { name: 'Chess' })).toBeInTheDocument()
+})
+
+test('asks before unfollowing the competitions of a removed sport, and Cancel saves nothing', async () => {
+  const fetchMock = stubApi({ mine: [sports[1], sports[2]], myCompetitions: [ipl, laLiga] })
+  renderPage()
+
+  ;(await screen.findByRole('checkbox', { name: 'Cricket' })).click()
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Cricket' })).not.toBeChecked())
+  screen.getByRole('button', { name: 'Continue' }).click()
+
+  const dialog = await screen.findByRole('alertdialog', { name: 'Unfollow these competitions?' })
+  expect(dialog).toHaveTextContent('Removing Cricket also unfollows:')
+  expect(dialog).toHaveTextContent('Indian Premier League')
+  expect(dialog).not.toHaveTextContent('La Liga')
+  expect(dialog).toHaveFocus()
+
+  screen.getByRole('button', { name: 'Cancel' }).click()
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  expect(screen.getByRole('checkbox', { name: 'Cricket' })).not.toBeChecked()
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+})
+
+test('saves after the user confirms unfollowing', async () => {
+  const fetchMock = stubApi({ mine: [sports[1], sports[2]], myCompetitions: [ipl, laLiga] })
+  renderPage()
+
+  ;(await screen.findByRole('checkbox', { name: 'Cricket' })).click()
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Cricket' })).not.toBeChecked())
+  screen.getByRole('button', { name: 'Continue' }).click()
+  ;(await screen.findByRole('button', { name: 'Remove and continue' })).click()
+
+  expect(await screen.findByText('Competitions step')).toBeInTheDocument()
+  const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
+  expect(JSON.parse(put[1]!.body as string)).toEqual({ sports: ['football'] })
+})
+
+test('saves without asking when the removed sport has no followed competitions', async () => {
+  stubApi({ mine: [sports[0], sports[2]], myCompetitions: [laLiga] })
+  renderPage()
+
+  ;(await screen.findByRole('checkbox', { name: 'Chess' })).click()
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Chess' })).not.toBeChecked())
+  screen.getByRole('button', { name: 'Continue' }).click()
+
+  expect(await screen.findByText('Competitions step')).toBeInTheDocument()
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 })

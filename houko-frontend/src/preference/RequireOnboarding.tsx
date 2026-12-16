@@ -3,13 +3,15 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Navigate } from 'react-router'
 import { ErrorAlert } from '../components/ErrorAlert.tsx'
 import { Spinner } from '../components/Spinner.tsx'
+import { fetchMyCompetitions } from './competitions.ts'
 import { fetchMySports } from './sports.ts'
 
-type State = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; onboarded: boolean }
+/** `nextStep` is the first onboarding step the user hasn't completed, or null once they've done them all. */
+type State = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; nextStep: string | null }
 
 /**
- * Renders its children only once the user has chosen their sports; otherwise sends them to onboarding.
- * An empty selection means onboarding isn't done, because the backend never stores an empty one.
+ * Renders its children only once the user has chosen their sports and competitions; otherwise sends them to the
+ * first missing onboarding step. An empty selection means that step isn't done: the backend never stores one.
  */
 export function RequireOnboarding({ children }: { children: ReactNode }) {
   const { getToken } = useAuth()
@@ -18,8 +20,12 @@ export function RequireOnboarding({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    fetchMySports(getToken, controller.signal)
-      .then(({ sports }) => setState({ status: 'ready', onboarded: sports.length > 0 }))
+    Promise.all([fetchMySports(getToken, controller.signal), fetchMyCompetitions(getToken, controller.signal)])
+      .then(([{ sports }, { competitions }]) => {
+        const nextStep =
+          sports.length === 0 ? '/onboarding/sports' : competitions.length === 0 ? '/onboarding/competitions' : null
+        setState({ status: 'ready', nextStep })
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         setState({ status: 'error', message: error instanceof Error ? error.message : 'Something went wrong.' })
@@ -41,6 +47,6 @@ export function RequireOnboarding({ children }: { children: ReactNode }) {
         />
       )
     case 'ready':
-      return state.onboarded ? children : <Navigate to="/onboarding/sports" replace />
+      return state.nextStep === null ? children : <Navigate to={state.nextStep} replace />
   }
 }

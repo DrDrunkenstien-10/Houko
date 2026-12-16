@@ -7,13 +7,16 @@ import { clerkAuth } from './test-utils/clerkMock.tsx'
 vi.mock('@clerk/react', async () => (await import('./test-utils/clerkMock.tsx')).clerkMockModule)
 
 const chess = { id: 's1', slug: 'chess', name: 'Chess' }
+const candidates = { id: 'c1', sportSlug: 'chess', slug: 'candidates-tournament', name: 'Candidates Tournament' }
 
-/** Answers the backend's GET endpoints; `mySports` is the user's saved selection. */
-function stubApi(mySports = [chess]) {
+/** Answers the backend's GET endpoints from the user's saved selections. */
+function stubApi({ mySports = [chess], myCompetitions = [candidates] } = {}) {
   const responses: Record<string, unknown> = {
     '/api/v1/me': { id: 'user_1', displayName: 'Ada', timezone: 'Asia/Kolkata', createdAt: '2026-12-01T10:00:00Z' },
     '/api/v1/me/sports': { sports: mySports },
     '/api/v1/sports': [chess],
+    '/api/v1/me/competitions': { competitions: myCompetitions },
+    '/api/v1/competitions': [candidates],
   }
   vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(responses[path]))))
 }
@@ -70,7 +73,7 @@ test('sends unknown paths to the home page', async () => {
 })
 
 test('sends a user who has not chosen sports to onboarding', async () => {
-  stubApi([])
+  stubApi({ mySports: [], myCompetitions: [] })
   renderAt('/')
   expect(await screen.findByRole('heading', { name: 'Which sports do you follow?' })).toBeInTheDocument()
   expect(screen.getByLabelText('current url')).toHaveTextContent('/onboarding/sports')
@@ -80,4 +83,11 @@ test('shows the onboarding screen to signed-in users only', () => {
   clerkAuth.isSignedIn = false
   renderAt('/onboarding/sports')
   expect(screen.getByText('Clerk sign-in')).toBeInTheDocument()
+})
+
+test('sends a user who has sports but no competitions to the competitions step', async () => {
+  stubApi({ myCompetitions: [] })
+  renderAt('/')
+  expect(await screen.findByRole('heading', { name: 'Which competitions do you follow?' })).toBeInTheDocument()
+  expect(screen.getByLabelText('current url')).toHaveTextContent('/onboarding/competitions')
 })

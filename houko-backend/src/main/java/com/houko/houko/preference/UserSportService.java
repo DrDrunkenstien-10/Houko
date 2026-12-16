@@ -2,9 +2,12 @@ package com.houko.houko.preference;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import com.houko.houko.catalogue.CatalogueService;
+import com.houko.houko.catalogue.CompetitionResponse;
 import com.houko.houko.catalogue.SportResponse;
 import com.houko.houko.profile.ProfileService;
 
@@ -17,13 +20,16 @@ class UserSportService {
 
 	private final UserSportRepository userSportRepository;
 
+	private final UserCompetitionRepository userCompetitionRepository;
+
 	private final CatalogueService catalogueService;
 
 	private final ProfileService profileService;
 
-	UserSportService(UserSportRepository userSportRepository, CatalogueService catalogueService,
-			ProfileService profileService) {
+	UserSportService(UserSportRepository userSportRepository, UserCompetitionRepository userCompetitionRepository,
+			CatalogueService catalogueService, ProfileService profileService) {
 		this.userSportRepository = userSportRepository;
+		this.userCompetitionRepository = userCompetitionRepository;
 		this.catalogueService = catalogueService;
 		this.profileService = profileService;
 	}
@@ -34,17 +40,32 @@ class UserSportService {
 	}
 
 	/**
-	 * Makes the given sports the user's whole selection. Sports that stay
-	 * selected keep their original selection time. Safe to repeat.
+	 * Makes the given sports the user's whole selection, and unfollows the
+	 * competitions in any sport it drops (the frontend warns the user first).
+	 * Sports that stay selected keep their original selection time. Safe to repeat.
 	 * @param slugs at least one active sport's slug; duplicates are ignored
 	 */
 	@Transactional
 	List<SportResponse> replaceSelectedSports(String userId, Collection<String> slugs) {
-		List<UUID> sportIds = catalogueService.resolveActiveSports(slugs).stream().map(SportResponse::id).toList();
+		List<SportResponse> sports = catalogueService.resolveActiveSports(slugs);
+		List<UUID> sportIds = sports.stream().map(SportResponse::id).toList();
 		profileService.lockExistingProfile(userId);
+		removeCompetitionsOutside(userId, sports.stream().map(SportResponse::slug).collect(Collectors.toSet()));
 		userSportRepository.deleteAllExcept(userId, sportIds);
 		sportIds.forEach(sportId -> userSportRepository.insertIfAbsent(userId, sportId));
 		return catalogueService.findSports(sportIds);
+	}
+
+	private void removeCompetitionsOutside(String userId, Set<String> sportSlugs) {
+		List<UUID> dropped = catalogueService
+			.findCompetitions(userCompetitionRepository.findCompetitionIdsByUserId(userId))
+			.stream()
+			.filter(c -> !sportSlugs.contains(c.sportSlug()))
+			.map(CompetitionResponse::id)
+			.toList();
+		if (!dropped.isEmpty()) {
+			userCompetitionRepository.deleteSome(userId, dropped);
+		}
 	}
 
 }

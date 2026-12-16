@@ -25,7 +25,8 @@ class FlywayMigrationTest {
 		assertThat(history).extracting(row -> row.get("script"))
 			.containsExactly("V1__create_profiles_table.sql", "V2__create_deleted_users_table.sql",
 					"V3__add_clerk_updated_at_to_profiles.sql", "V4__create_sports_table.sql",
-					"V5__create_user_sports_table.sql");
+					"V5__create_user_sports_table.sql", "V6__create_competitions_table.sql",
+					"V7__seed_competitions.sql", "V8__create_user_competitions_table.sql");
 		assertThat(history).allSatisfy(row -> assertThat(row.get("success")).isEqualTo(true));
 	}
 
@@ -38,6 +39,20 @@ class FlywayMigrationTest {
 		assertThat(sports).extracting(row -> row.get("name"))
 			.containsExactly("Chess", "Cricket", "Football", "Formula 1");
 		assertThat(sports).allSatisfy(row -> assertThat(row.get("is_active")).isEqualTo(true));
+	}
+
+	@Test
+	void seedsCompetitionsUnderTheirSports() {
+		List<Map<String, Object>> competitions = jdbc.queryForList("""
+				SELECT s.slug AS sport, c.slug, c.is_active FROM competitions c JOIN sports s ON s.id = c.sport_id
+				ORDER BY s.slug, c.slug
+				""");
+
+		assertThat(competitions).extracting(row -> row.get("sport") + "/" + row.get("slug"))
+			.containsExactly("chess/candidates-tournament", "chess/world-chess-championship",
+					"cricket/icc-cricket-world-cup", "cricket/ipl", "football/la-liga", "football/premier-league",
+					"football/uefa-champions-league", "formula1/f1-world-championship");
+		assertThat(competitions).allSatisfy(row -> assertThat(row.get("is_active")).isEqualTo(true));
 	}
 
 	@Test

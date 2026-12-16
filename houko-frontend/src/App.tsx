@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router'
 import { RequireAuth } from './auth/RequireAuth.tsx'
 import { Logo } from './components/Logo.tsx'
+import { CompetitionsOnboardingPage } from './preference/CompetitionsOnboardingPage.tsx'
 import { RequireOnboarding } from './preference/RequireOnboarding.tsx'
 import { SportsOnboardingPage } from './preference/SportsOnboardingPage.tsx'
 import { HomePage } from './profile/HomePage.tsx'
@@ -68,6 +69,16 @@ function App() {
               <RequireAuth>
                 <Page>
                   <SportsOnboardingPage />
+                </Page>
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/onboarding/competitions"
+            element={
+              <RequireAuth>
+                <Page>
+                  <CompetitionsOnboardingPage />
                 </Page>
               </RequireAuth>
             }

@@ -155,6 +155,28 @@ class MySportsControllerTest {
 	}
 
 	@Test
+	void droppingASportUnfollowsItsCompetitions() throws Exception {
+		putSports(USER, "[\"cricket\", \"football\"]").andExpect(status().isOk());
+		jdbc.update("""
+				INSERT INTO user_competitions (user_id, competition_id)
+				SELECT ?, id FROM competitions WHERE slug IN ('ipl', 'la-liga')
+				""", USER);
+		jdbc.update("""
+				INSERT INTO user_competitions (user_id, competition_id)
+				SELECT ?, id FROM competitions WHERE slug = 'ipl'
+				""", OTHER);
+
+		putSports(USER, "[\"football\", \"chess\"]").andExpect(status().isOk());
+
+		assertThat(jdbc.queryForList("""
+				SELECT c.slug FROM user_competitions uc JOIN competitions c ON c.id = uc.competition_id
+				WHERE uc.user_id = ?
+				""", String.class, USER)).containsExactly("la-liga");
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_competitions WHERE user_id = ?", Integer.class,
+				OTHER)).isEqualTo(1);
+	}
+
+	@Test
 	void userDeletionRemovesSelection() throws Exception {
 		putSports(USER, "[\"chess\", \"football\"]").andExpect(status().isOk());
 
