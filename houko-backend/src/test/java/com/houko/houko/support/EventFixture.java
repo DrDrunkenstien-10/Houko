@@ -29,6 +29,8 @@ public final class EventFixture {
 
 	/** Removes every event and whatever refers to it. */
 	public static void deleteEvents(JdbcTemplate jdbc) {
+		jdbc.update("DELETE FROM notification_history");
+		jdbc.update("DELETE FROM notification_jobs");
 		jdbc.update("DELETE FROM event_participants");
 		jdbc.update("DELETE FROM events");
 	}
