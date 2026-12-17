@@ -20,7 +20,11 @@ export function stubPush({ permission = 'default' as NotificationPermission, ans
 
   const pushManager = {
     getSubscription: vi.fn(async () => subscription),
-    subscribe: vi.fn(async () => (subscription = makeSubscription())),
+    // Takes a moment, as in a real browser, so overlapping calls show up.
+    subscribe: vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      return (subscription = makeSubscription())
+    }),
   }
   const registration = { pushManager }
   const notification = {

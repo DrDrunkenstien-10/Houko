@@ -3,6 +3,15 @@ import { apiFetch, type GetToken } from '../api/client.ts'
 /** Whether this browser receives reminders. `off` means the user can turn them on here. */
 export type PushStatus = 'unsupported' | 'blocked' | 'off' | 'on'
 
+/** The last subscription change. Each waits for the one before, so two can't both subscribe this browser. */
+let pending: Promise<unknown> = Promise.resolve()
+
+function afterPending(change: () => Promise<void>): Promise<void> {
+  const result = pending.then(change)
+  pending = result.catch(() => {})
+  return result
+}
+
 function isSupported(): boolean {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
 }
@@ -22,20 +31,22 @@ export async function getPushStatus(): Promise<PushStatus> {
 
 /** Asks for permission if needed, then subscribes this browser. Call it from a click: browsers require one. */
 export async function enablePush(getToken: GetToken): Promise<void> {
-  if ((await Notification.requestPermission()) === 'granted') await subscribe(getToken)
+  if ((await Notification.requestPermission()) === 'granted') await afterPending(() => subscribe(getToken))
 }
 
 /** Keeps the server's copy of this browser's subscription current. Does nothing until the user has allowed reminders. */
 export async function syncPush(getToken: GetToken): Promise<void> {
-  if (isSupported() && Notification.permission === 'granted') await subscribe(getToken)
+  if (isSupported() && Notification.permission === 'granted') await afterPending(() => subscribe(getToken))
 }
 
 /** Stops reminders in this browser. The server drops the subscription when the push service reports it gone. */
 export async function disconnectPush(): Promise<void> {
   if (!isSupported()) return
-  const registration = await navigator.serviceWorker.getRegistration()
-  const subscription = await registration?.pushManager.getSubscription()
-  await subscription?.unsubscribe()
+  await afterPending(async () => {
+    const registration = await navigator.serviceWorker.getRegistration()
+    const subscription = await registration?.pushManager.getSubscription()
+    await subscription?.unsubscribe()
+  })
 }
 
 async function subscribe(getToken: GetToken): Promise<void> {

@@ -66,6 +66,26 @@ test('replaces a subscription made with another server key', async () => {
   expect(pushManager.subscribe).toHaveBeenCalled()
 })
 
+test('subscribes only once when the button and the background sync overlap', async () => {
+  const { pushManager } = stubPush({ permission: 'granted' })
+  await Promise.all([syncPush(getToken), enablePush(getToken)])
+  expect(pushManager.subscribe).toHaveBeenCalledTimes(1)
+})
+
+test('signing out during a sync still leaves the browser unsubscribed', async () => {
+  stubPush({ permission: 'granted' })
+  await Promise.all([syncPush(getToken), disconnectPush()])
+  expect(await getPushStatus()).toBe('off')
+})
+
+test('a failed change does not block the next one', async () => {
+  stubPush({ permission: 'granted' })
+  fetchMock.mockRejectedValueOnce(new Error('offline'))
+  await expect(syncPush(getToken)).rejects.toThrow('offline')
+  await syncPush(getToken)
+  expect(await getPushStatus()).toBe('on')
+})
+
 test('disconnecting unsubscribes the browser', async () => {
   const { subscribeWith } = stubPush({ permission: 'granted' })
   subscribeWith()
