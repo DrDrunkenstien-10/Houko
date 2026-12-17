@@ -1,4 +1,4 @@
-import { ApiError } from '../api/client.ts'
+import { ApiError } from './client.ts'
 
 /** What to tell the user when saving a preference fails. */
 export function saveErrorMessage(error: unknown): string {

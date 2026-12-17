@@ -1,11 +1,11 @@
 import { useAuth } from '@clerk/react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
+import { saveErrorMessage } from '../api/saveErrorMessage.ts'
 import { ErrorAlert } from '../components/ErrorAlert.tsx'
 import { SelectableCard } from '../components/SelectableCard.tsx'
 import { Spinner } from '../components/Spinner.tsx'
 import { fetchCompetitions, fetchMyCompetitions, saveMyCompetitions, type Competition } from './competitions.ts'
-import { saveErrorMessage } from './saveErrorMessage.ts'
 import { fetchMySports, type Sport } from './sports.ts'
 
 type LoadState =

@@ -1,4 +1,5 @@
 import { Spinner } from '../components/Spinner.tsx'
+import { ReminderPrompt } from '../notification/ReminderPrompt.tsx'
 import { useProfile } from './useProfile.ts'
 
 export function HomePage() {
@@ -32,6 +33,7 @@ export function HomePage() {
             </h1>
             <p className="mt-2 text-muted-foreground">Here's your Houko profile.</p>
           </div>
+          <ReminderPrompt />
           <section className="rounded-xl border border-border bg-surface p-6 shadow-sm">
             <h2 className="text-base font-semibold">Profile</h2>
             <dl className="mt-4 grid gap-6 sm:grid-cols-3">

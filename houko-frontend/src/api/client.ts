@@ -31,5 +31,6 @@ export async function apiFetch<T>(path: string, getToken: GetToken, init: Reques
     const problem = (await response.json().catch(() => null)) as ProblemDetail | null
     throw new ApiError(response.status, problem)
   }
+  if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }

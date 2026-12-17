@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router'
 import { RequireAuth } from './auth/RequireAuth.tsx'
 import { Logo } from './components/Logo.tsx'
+import { SettingsPage } from './notification/SettingsPage.tsx'
+import { usePushSync } from './notification/usePushSync.ts'
 import { CompetitionsOnboardingPage } from './preference/CompetitionsOnboardingPage.tsx'
 import { RequireOnboarding } from './preference/RequireOnboarding.tsx'
 import { SportsOnboardingPage } from './preference/SportsOnboardingPage.tsx'
@@ -21,6 +23,7 @@ function Page({ children }: { children: ReactNode }) {
 
 function App() {
   const { isSignedIn } = useAuth()
+  usePushSync()
 
   return (
     <div className="flex min-h-svh flex-col">
@@ -30,7 +33,17 @@ function App() {
             <Logo />
           </Link>
           {/* The account menu covers sign-out and "Manage account" (password, delete account) as a modal. */}
-          {isSignedIn && <UserButton />}
+          {isSignedIn && (
+            <div className="flex items-center gap-4">
+              <Link
+                to="/settings"
+                className="rounded-md text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                Settings
+              </Link>
+              <UserButton />
+            </div>
+          )}
         </div>
       </header>
 
@@ -90,6 +103,16 @@ function App() {
               <RequireAuth>
                 <Page>
                   <TeamsOnboardingPage />
+                </Page>
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              <RequireAuth>
+                <Page>
+                  <SettingsPage />
                 </Page>
               </RequireAuth>
             }

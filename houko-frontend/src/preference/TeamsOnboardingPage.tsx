@@ -1,12 +1,12 @@
 import { useAuth } from '@clerk/react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
+import { saveErrorMessage } from '../api/saveErrorMessage.ts'
 import { ErrorAlert } from '../components/ErrorAlert.tsx'
 import { SelectableCard } from '../components/SelectableCard.tsx'
 import { Spinner } from '../components/Spinner.tsx'
 import { fetchMyCompetitions } from './competitions.ts'
 import { fetchCompetitionEntities, fetchMyFollows, saveMyFollows, type FollowedEntity } from './follows.ts'
-import { saveErrorMessage } from './saveErrorMessage.ts'
 
 interface Group {
   key: string

@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import { clerkAuth } from './test-utils/clerkMock.tsx'
+import { PUBLIC_KEY, removePush, stubPush } from './test-utils/pushMock.ts'
 
 vi.mock('@clerk/react', async () => (await import('./test-utils/clerkMock.tsx')).clerkMockModule)
 
@@ -18,6 +19,9 @@ function stubApi({ mySports = [chess], myCompetitions = [candidates] } = {}) {
     '/api/v1/me/competitions': { competitions: myCompetitions },
     '/api/v1/competitions': [candidates],
     '/api/v1/me/follows': { follows: [] },
+    '/api/v1/me/notification-preferences': { pushEnabled: true, reminder1hEnabled: true, reminder24hEnabled: true },
+    '/api/v1/push/public-key': { publicKey: PUBLIC_KEY },
+    '/api/v1/me/push-subscriptions': {},
   }
   vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(responses[path]))))
 }
@@ -26,6 +30,8 @@ beforeEach(() => {
   Object.assign(clerkAuth, { isLoaded: true, isSignedIn: true })
   stubApi()
 })
+
+afterEach(removePush)
 
 function CurrentUrl() {
   const location = useLocation()
@@ -91,4 +97,31 @@ test('sends a user who has sports but no competitions to the competitions step',
   renderAt('/')
   expect(await screen.findByRole('heading', { name: 'Which competitions do you follow?' })).toBeInTheDocument()
   expect(screen.getByLabelText('current url')).toHaveTextContent('/onboarding/competitions')
+})
+
+test('opens settings from the header', async () => {
+  renderAt('/')
+  screen.getByRole('link', { name: 'Settings' }).click()
+  expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+})
+
+test('registers this browser for the signed-in user', async () => {
+  stubPush({ permission: 'granted' })
+  renderAt('/')
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith('/api/v1/me/push-subscriptions', expect.objectContaining({ method: 'PUT' })),
+  )
+})
+
+test('stops reminders in this browser once signed out, but not while Clerk is loading', async () => {
+  const subscription = stubPush({ permission: 'granted' }).subscribeWith()
+  Object.assign(clerkAuth, { isLoaded: false, isSignedIn: false })
+  const { unmount } = renderAt('/')
+  await Promise.resolve()
+  expect(subscription.unsubscribe).not.toHaveBeenCalled()
+  unmount()
+
+  clerkAuth.isLoaded = true
+  renderAt('/')
+  await waitFor(() => expect(subscription.unsubscribe).toHaveBeenCalled())
 })
