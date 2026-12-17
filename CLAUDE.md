@@ -26,13 +26,21 @@ The backend (package `com.houko.houko`) has Spring MVC, Spring Security as a Cle
   - Saving sports unfollows every competition, team and player in a dropped sport, in the same transaction. The frontend warns about this first, using `sportSlug` on the user's follows, so there's no preview endpoint.
   - Following a team or player is global: unfollowing a competition leaves team/player follows alone.
   - The DB design groups `user_sports` under User Management, but this module owns all the user-preference tables so these cross-table rules stay inside one module.
+  - `FollowerService` is the public API: who follows a competition, or any of some teams and players.
+- `event/`: the `events` and `event_participants` tables. Nothing writes them yet: until provider sync exists, rows come from tests (`EventFixture`) or manual SQL. The results tables don't exist yet either. Other modules use it only through `EventService`.
+- `notification/`: event reminders, and the `user_notification_preferences`, `push_subscriptions`, `notification_jobs` and `notification_history` tables. It serves `GET`/`PUT /api/v1/me/notification-preferences`, `PUT /api/v1/me/push-subscriptions` and `GET /api/v1/push/public-key`.
+  - `ReminderScheduler` calls `ReminderService.run(now)` every minute. Reminders are decided **at their due time**, not planned ahead: each run finds events whose reminder came due in the last 30 minutes, creates jobs, claims them, re-checks them and sends. So changes to schedules, follows or preferences need no recalculation code. Don't add any.
+  - Competition followers are reminded of `MATCH`, `QUALIFYING`, `SPRINT`, `RACE` and `ROUND`; followers of a participant also of `GAME`. Any other event type, such as `PRACTICE`, sends nothing, so a provider must map to these names.
+  - A sent or failed job is never repeated. A crash while sending fails the job, because a missed reminder is better than a duplicate.
+  - Push endpoints come from clients and the server calls them, so `PushSubscriptionValidator` allows only the browsers' push services. Treat endpoints as secrets: never log them.
+  - Default preferences are created by listening to `ProfileSaved`, which `ProfileService` publishes. That keeps `profile/` from depending on this module.
 - `common/`: `GlobalExceptionHandler`, the single `@RestControllerAdvice`. It returns Problem Details and turns unexpected errors into a generic 500.
 
 Modules stay flat (one package each, no controller/service/repository subpackages). That lets entities and repositories be package-private, so Java enforces module boundaries. Split a module only once it grows large.
 
 Errors: a module exception extends Spring's `ErrorResponseException` with its own status (e.g. `ProfileNotFoundException` is 404). Don't add `@ExceptionHandler` methods to controllers, and don't make `common/` import module classes.
 
-Configuration comes from environment variables: `DB_URL` (default `jdbc:postgresql://localhost:5432/houko`), `DB_USERNAME`, `DB_PASSWORD`, `CLERK_ISSUER` (the Clerk Frontend API URL), `CLERK_WEBHOOK_SECRET` (`whsec_…`) and optionally `CLERK_AUTHORIZED_PARTIES` (comma-separated frontend origins). The app won't start without the two Clerk values.
+Configuration comes from environment variables: `DB_URL` (default `jdbc:postgresql://localhost:5432/houko`), `DB_USERNAME`, `DB_PASSWORD`, `CLERK_ISSUER` (the Clerk Frontend API URL), `CLERK_WEBHOOK_SECRET` (`whsec_…`) `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (from `npx web-push generate-vapid-keys`), `VAPID_SUBJECT` (a `mailto:` or `https:` contact for the push services) and optionally `CLERK_AUTHORIZED_PARTIES` (comma-separated frontend origins). The app won't start without the two Clerk values and the three VAPID values. Changing the VAPID keys invalidates every subscription until each user next opens the app.
 
 ## Commands (run in `houko-backend/`)
 
@@ -45,7 +53,7 @@ Configuration comes from environment variables: `DB_URL` (default `jdbc:postgres
 ./mvnw package                         # build the jar into target/
 ```
 
-Tests start Postgres in Docker through Testcontainers, so Docker must be running. Integration tests use the `@IntegrationTest` annotation in `src/test/.../support/`. It replaces Clerk's JWKS with a local RSA key (`TestJwtConfig.token(...)` mints tokens), and `SvixSigner` signs test webhooks.
+Tests start Postgres in Docker through Testcontainers, so Docker must be running. Integration tests use the `@IntegrationTest` annotation in `src/test/.../support/`. It replaces Clerk's JWKS with a local RSA key (`TestJwtConfig.token(...)` mints tokens), and `SvixSigner` signs test webhooks. The reminder schedule is off in tests (`houko.reminders.scheduling-enabled=false`); they call `ReminderService.run` with their own time and a fake `PushSender`.
 
 ## Frontend commands (run in `houko-frontend/`)
 
@@ -62,21 +70,24 @@ Port 3000 matches `houko.clerk.authorized-parties` in the backend's local profil
 
 Frontend structure (`src/`), by feature like the backend:
 - `main.tsx`: `BrowserRouter` → `auth/ClerkWithRouter` (`ClerkProvider` wired to React Router) → `App`.
-- `App.tsx`: header and routes. `/sign-in/*` and `/sign-up/*` are Clerk's `<SignIn>`/`<SignUp>` (forgot password included). `/` is the home page. App pages are wrapped in `auth/RequireAuth`, which redirects signed-out users to `/sign-in?redirect_url=<router location>`. Don't use Clerk's `<RedirectToSignIn>`: it reads the browser URL, which during sign-out is already `/sign-in`, so signing in again loops back to the sign-in page. Account management (sign out, password, delete account) is Clerk's `<UserButton>` in the header, which opens "Manage account" as a modal; there is no `/settings` route yet. A Houko settings page (sports and notification preferences, PRD 3.7) will be our own page when those features are built.
-- `api/client.ts`: `apiFetch(path, getToken)` sends the Clerk token as a bearer token and throws `ApiError` (with the backend's Problem Details) on non-2xx. Pass it `useAuth().getToken`.
+- `App.tsx`: header and routes. `/sign-in/*` and `/sign-up/*` are Clerk's `<SignIn>`/`<SignUp>` (forgot password included). `/` is the home page. App pages are wrapped in `auth/RequireAuth`, which redirects signed-out users to `/sign-in?redirect_url=<router location>`. Don't use Clerk's `<RedirectToSignIn>`: it reads the browser URL, which during sign-out is already `/sign-in`, so signing in again loops back to the sign-in page. Account management (sign out, password, delete account) is Clerk's `<UserButton>` in the header, which opens "Manage account" as a modal. `/settings` is our own page (PRD 3.7), linked from the header; it has only notification preferences so far.
+- `api/client.ts`: `apiFetch(path, getToken)` sends the Clerk token as a bearer token and throws `ApiError` (with the backend's Problem Details) on non-2xx. Pass it `useAuth().getToken`. `saveErrorMessage` turns a 404 on save (the profile isn't created yet) into "try again in a moment".
 - `profile/`: `useProfile` loads `GET /api/v1/me`. A 404 right after sign-up means Clerk's webhook hasn't created the profile yet, so it retries every 2 s up to 5 times.
-- `preference/`: onboarding, which is also where users change their choices until a settings page exists.
+- `preference/`: onboarding, which is also where users change their choices until the settings page covers them.
   - `sports.ts`, `competitions.ts` and `follows.ts` hold the API helpers.
   - The steps go `SportsOnboardingPage` (`/onboarding/sports`) → `CompetitionsOnboardingPage` (`/onboarding/competitions`) → `TeamsOnboardingPage` (`/onboarding/teams`) → `/`.
   - `RequireOnboarding` wraps `/` and sends the user to the first step with an empty selection: an empty selection means that step isn't done, because the backend never stores one. The teams step is optional, so it isn't gated: **Skip for now** leaves without saving, and Continue may save an empty list.
   - The teams page groups teams and players by followed competition; an entity in two competitions has a card in each, sharing one checked state. Follows outside those competitions show under "Also following", so saving the whole list never drops a follow the user couldn't see.
   - If unchecking a sport would unfollow competitions, teams or players, the sports page shows an inline `role="alertdialog"` panel listing them: "Remove and continue" or "Cancel".
   - The competitions page loads all competitions and filters them to the user's sports itself, so its three requests run in parallel.
-  - `saveErrorMessage` turns a 404 on save (the profile isn't created yet) into "try again in a moment".
+- `notification/`: event reminders.
+  - `push.ts` subscribes this browser. `usePushSync` (in `App`) registers it for whoever is signed in and unsubscribes it once signed out, so a shared browser never shows the previous user's reminders. Subscription changes run one at a time; overlapping ones would subscribe the browser twice.
+  - `SettingsPage` has the account's three switches and this browser's status; `ReminderPrompt` is the dismissible card on the home page. Ask for permission only from a click.
+  - `reminderText.ts` formats the notification in the service worker, in the device's timezone.
 - Styling: Tailwind v4 through `@tailwindcss/vite`. `src/index.css` defines semantic colour tokens (`--background`, `--surface`, `--foreground`, `--muted-foreground`, `--border`, `--input`, `--primary`, `--danger`) with light/dark values from `prefers-color-scheme`, exposed as Tailwind colours (`bg-surface`, `text-muted-foreground`, …). Use these tokens, not raw palette colours. Clerk's components keep Clerk's default colours, and the token values are copied from what that default theme renders (neutral greys; charcoal primary in light mode, white in dark), so the app matches Clerk. `auth/clerkAppearance.ts` only sets the font, corner radius and the `clerk` CSS layer, which sits below Tailwind's utilities. Shared UI lives in `components/` (`Logo`, `Spinner`, `ErrorAlert`, `SelectableCard`: a checkbox styled as a card).
 - Tests mock `@clerk/react` with `src/test-utils/clerkMock.tsx` (`vi.mock('@clerk/react', …)`, with `clerkAuth` holding the signed-in state) and stub `fetch`.
 
-React Router is v7, not v8: v8 needs Node ≥ 22.22 and this machine has 22.17. The PWA comes from `vite-plugin-pwa` (`generateSW`, auto-update). Its service worker never serves `/api/` from the cache. Push reminders will need a custom service worker, so the plugin will switch to the `injectManifest` strategy when that feature is built.
+React Router is v7, not v8: v8 needs Node ≥ 22.22 and this machine has 22.17. The PWA comes from `vite-plugin-pwa` (`injectManifest`, auto-update). Our service worker, `src/sw.ts`, caches the app shell, never serves `/api/` from the cache, and shows push reminders. It has its own `tsconfig.sw.json`. `npm run dev` has no service worker, so test reminders with `npm run build && npm run preview`.
 
 ## Git workflow
 
