@@ -33,7 +33,7 @@ class FlywayMigrationTest {
 					"V12__seed_seasons_and_entities.sql", "V13__create_user_follows_table.sql",
 					"V14__create_events_table.sql", "V15__create_event_participants_table.sql",
 					"V16__create_user_notification_preferences_table.sql",
-					"V17__index_user_competitions_by_competition.sql");
+					"V17__index_user_competitions_by_competition.sql", "V18__create_push_subscriptions_table.sql");
 		assertThat(history).allSatisfy(row -> assertThat(row.get("success")).isEqualTo(true));
 	}
 
