@@ -2,6 +2,7 @@ package com.houko.houko.profile;
 
 import java.time.Instant;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -11,8 +12,11 @@ public class ProfileService {
 
 	private final ProfileRepository profileRepository;
 
-	ProfileService(ProfileRepository profileRepository) {
+	private final ApplicationEventPublisher events;
+
+	ProfileService(ProfileRepository profileRepository, ApplicationEventPublisher events) {
 		this.profileRepository = profileRepository;
+		this.events = events;
 	}
 
 	@Transactional(readOnly = true)
@@ -38,13 +42,17 @@ public class ProfileService {
 
 	/**
 	 * Creates or updates the profile. Does nothing if the user was already deleted
-	 * or the profile already reflects a newer Clerk event.
+	 * or the profile already reflects a newer Clerk event. Publishes
+	 * {@link ProfileSaved} if the profile exists afterwards.
 	 * @param clerkUpdatedAt the user's {@code updated_at} from the Clerk event, or null if absent
 	 */
 	@Transactional
 	public void upsertFromClerk(String userId, String displayName, Instant clerkUpdatedAt) {
 		profileRepository.lockUser(userId);
 		profileRepository.upsertUnlessDeletedOrStale(userId, displayName, clerkUpdatedAt);
+		if (profileRepository.existsById(userId)) {
+			events.publishEvent(new ProfileSaved(userId));
+		}
 	}
 
 	/**

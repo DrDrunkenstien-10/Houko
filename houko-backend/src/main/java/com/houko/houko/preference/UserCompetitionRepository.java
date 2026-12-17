@@ -2,6 +2,7 @@ package com.houko.houko.preference;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -13,6 +14,9 @@ interface UserCompetitionRepository extends JpaRepository<UserCompetition, UserC
 
 	@Query(value = "SELECT competition_id FROM user_competitions WHERE user_id = :userId", nativeQuery = true)
 	List<UUID> findCompetitionIdsByUserId(@Param("userId") String userId);
+
+	@Query(value = "SELECT user_id FROM user_competitions WHERE competition_id = :competitionId", nativeQuery = true)
+	Set<String> findUserIdsByCompetitionId(@Param("competitionId") UUID competitionId);
 
 	/** Removes every selection of the user except the given competitions, which must not be empty. */
 	@Modifying

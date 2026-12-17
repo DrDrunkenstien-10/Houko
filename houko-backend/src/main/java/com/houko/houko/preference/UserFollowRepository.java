@@ -2,6 +2,7 @@ package com.houko.houko.preference;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -13,6 +14,9 @@ interface UserFollowRepository extends JpaRepository<UserFollow, UserFollow.Key>
 
 	@Query(value = "SELECT entity_id FROM user_follows WHERE user_id = :userId", nativeQuery = true)
 	List<UUID> findEntityIdsByUserId(@Param("userId") String userId);
+
+	@Query(value = "SELECT DISTINCT user_id FROM user_follows WHERE entity_id IN (:entityIds)", nativeQuery = true)
+	Set<String> findUserIdsByEntityIds(@Param("entityIds") Collection<UUID> entityIds);
 
 	/** Removes every follow of the user except the given entities, which must not be empty. */
 	@Modifying

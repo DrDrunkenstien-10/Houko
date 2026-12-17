@@ -52,6 +52,22 @@ class ClerkWebhookTest {
 	}
 
 	@Test
+	void userCreatedAddsDefaultNotificationPreferencesAndLaterEventsKeepChanges() throws Exception {
+		deliver("msg_18", userEvent("user.created", "Ada", "Lovelace", null)).andExpect(status().isNoContent());
+
+		assertThat(jdbc.queryForObject("""
+				SELECT push_enabled AND reminder_1h_enabled AND reminder_24h_enabled
+				FROM user_notification_preferences WHERE user_id = ?
+				""", Boolean.class, USER)).isTrue();
+
+		jdbc.update("UPDATE user_notification_preferences SET push_enabled = FALSE WHERE user_id = ?", USER);
+		deliver("msg_19", userEvent("user.updated", "Ada", "Byron", null)).andExpect(status().isNoContent());
+
+		assertThat(jdbc.queryForObject("SELECT push_enabled FROM user_notification_preferences WHERE user_id = ?",
+				Boolean.class, USER)).isFalse();
+	}
+
+	@Test
 	void userUpdatedChangesDisplayNameButKeepsTimezone() throws Exception {
 		jdbc.update("INSERT INTO profiles (id, display_name, timezone) VALUES (?, 'Old', 'Europe/London')", USER);
 
